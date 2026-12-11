@@ -1,0 +1,17 @@
+{
+  "name": "ソフトテニス リーグ戦順位計算",
+  "short_name": "リーグ順位",
+  "description": "ソフトテニスのリーグ戦の結果から、大会運営規則第10条の手順で順位を自動計算します。",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#17603f",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

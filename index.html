@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>リーグ戦順位計算</title>
+<meta name="description" content="ソフトテニスのリーグ戦の対戦結果を成績表に入力すると、大会運営規則第10条の手順（勝率、二者同率は直接対決、三者以上は同率者間の勝率・得失マッチ差・得失ゲーム差・得失ポイント差）で順位を自動計算するツール。決定理由と計算の過程を表示し、棄権・失格にも対応。個人戦と団体戦の両方で使える、丸数字の成績表の形をした順位表計算機。">
+<meta name="theme-color" content="#17603f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="リーグ順位">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&family=Noto+Sans+JP:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool for tournament officials: exact, calm, trustworthy
+   IDEA the paper league scoresheet (成績表) with circled winning scores, pinned on the tournament desk
+   PICTURE the live scoresheet matrix with ranks in the margin, re-ranking as results are typed
+   COLOUR court green header, white sheet, clay orange for the circled winner and the decisive step
+   TYPE Zen Kaku Gothic New (display) + Noto Sans JP (text, tabular numbers)
+   LAYOUT laptop: sheet left, standings + reasons right; phone: settings, sheet, standings stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1713);--ink:light-dark(#14211b,#e7efe9);--mute:light-dark(#55665d,#9fb2a7);--court:light-dark(#17603f,#123f2b);--court2:light-dark(#1d7650,#3f9d72);--clay:light-dark(#c9562c,#ef8a5e);--panel:light-dark(#f3f7f4,#15221c);--edge:light-dark(#d5e1da,#2a3b32);--diag:light-dark(#e3ebe6,#1c2b24)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Zen Kaku Gothic New","Noto Sans JP",sans-serif;line-height:1.15;margin:0;letter-spacing:-.01em}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--clay);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px,env(safe-area-inset-right,0px)) 0 max(4vw,16px,env(safe-area-inset-left,0px))}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.hd{background:var(--court);color:#f4f8f5}
+.hd{padding-top:env(safe-area-inset-top,0px)}
+.hd .wrap{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:flex-end;justify-content:space-between;padding-top:22px;padding-bottom:20px}
+.hd h1{font-size:clamp(30px,4vw,42px);font-weight:900}
+.hd p{margin:6px 0 0;color:#d6e8de;font-size:15px}
+.set{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.set label{display:grid;gap:3px;font-size:13px;color:#d6e8de}
+.set select,.set .b{min-height:44px;border-radius:9px;border:1.5px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;padding:0 12px;font-size:16px}
+.set select option{color:#14211b}
+.set .b{cursor:pointer;font-weight:600}
+</style>
+<header class="hd"><div class="wrap">
+  <div>
+    <h1>リーグ戦順位計算</h1>
+    <p>大会運営規則第10条（リーグ戦の順位決定）の手順で自動計算します</p>
+  </div>
+  <div class="set">
+    <label>種別<select id="mode"><option value="ind">個人戦</option><option value="team">団体戦</option></select></label>
+    <label id="lg">ゲーム数<select id="games"><option>3</option><option>5</option><option selected>7</option><option>9</option></select></label>
+    <label>参加数<select id="np"></select></label>
+    <button class="b" id="sample" type="button">サンプル</button>
+    <button class="b" id="clear" type="button">結果を全消去</button>
+    <button class="b" id="inst" type="button" hidden>アプリとして追加</button>
+  </div>
+</div></header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;padding-top:24px;padding-bottom:40px;align-items:start}
+@media(max-width:900px){.main{grid-template-columns:1fr}}
+.main h2{font-size:22px;margin-bottom:4px}
+.sub{color:var(--mute);font-size:14px;margin:0 0 12px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table.sheet{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%}
+.sheet th,.sheet td{border:1px solid var(--edge);text-align:center;padding:0;height:48px}
+.sheet thead th{background:var(--panel);font-weight:700;font-size:15px;min-width:58px}
+.sheet th.nm{text-align:start;padding:4px 8px;min-width:150px;background:var(--panel)}
+.nm input{width:100%;border:0;background:transparent;font-weight:600;font-size:15px;padding:6px 2px;border-bottom:1px dashed var(--edge)}
+.nm .row{display:flex;align-items:center;gap:6px}
+.nm .lt{font:900 15px "Zen Kaku Gothic New";color:var(--court2);width:1.2em}
+.nm label{font-size:12.5px;color:var(--mute);display:flex;gap:4px;align-items:center;white-space:nowrap;cursor:pointer}
+.nm input[type=checkbox]{width:16px;height:16px;accent-color:var(--clay)}
+.sheet td.x{background:var(--diag);background-image:linear-gradient(to top right,transparent calc(50% - 1px),var(--edge) 50%,transparent calc(50% + 1px))}
+.sheet td.c button{width:100%;height:100%;min-height:48px;border:0;background:transparent;cursor:pointer;font-size:17px;white-space:nowrap;padding:0 4px}
+.sheet td.c button:hover{background:var(--panel)}
+.sheet td.c.on button{outline:3px solid var(--clay);outline-offset:-3px}
+.sheet td.c .w{color:var(--clay);font-weight:700}
+.sheet td.c .e{color:var(--mute);font-size:14px}
+.sheet td.c small{display:block;font-size:11.5px;color:var(--mute);line-height:1}
+.sheet td.r{font-weight:700;padding:0 8px;white-space:nowrap}
+.sheet td.rk{font:900 22px "Zen Kaku Gothic New";color:var(--court2);min-width:54px}
+.sheet tr.dq td,.sheet tr.dq th{opacity:.55}
+.sheet tr.dq td.rk{color:var(--clay);font-size:15px}
+.ed{margin-top:14px;border:1.5px solid var(--clay);border-radius:12px;padding:14px;background:var(--panel)}
+.ed[hidden]{display:none}
+.ed h3{font-size:17px;margin-bottom:10px}
+.ed .ln{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto minmax(0,1fr);gap:8px;align-items:center;margin-bottom:8px}
+.ed .ln span.k{font-size:13.5px;color:var(--mute);grid-column:1/-1;margin-bottom:-4px}
+.ed .ln .who{font-weight:600;font-size:14.5px;overflow-wrap:anywhere}
+.ed .ln .who.r{text-align:end}
+.ed input[type=number]{width:72px;min-height:44px;font-size:18px;text-align:center;border:1.5px solid var(--edge);border-radius:8px;background:var(--bg)}
+.ed .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.btn{min-height:44px;padding:0 16px;border-radius:9px;border:1.5px solid var(--edge);background:var(--bg);cursor:pointer;font-weight:600}
+.btn.p{background:var(--court);border-color:var(--court);color:#fff}
+.warn{color:var(--clay);font-size:14px;margin:6px 0 0}
+</style>
+<div class="wrap main">
+<section>
+  <h2>成績表</h2>
+  <p class="sub">表のマスをタップして結果を入力します。左の列の参加者から見たスコアで、勝者のゲーム数は丸数字（④など）で表示されます。<span id="samplenote"></span></p>
+  <div class="scroll"><table class="sheet" id="sheet"></table></div>
+  <div class="ed" id="ed" hidden></div>
+
+<style>
+.ord{margin-top:26px}
+.ord h3{font-size:17px;margin-bottom:6px}
+.ord p{margin:0;font-variant-numeric:tabular-nums;font-size:15.5px;line-height:1.9}
+.ord .n{color:var(--mute);font-size:13.5px}
+</style>
+  <div class="ord" id="ord"></div>
+</section>
+
+<style>
+.st table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.st th,.st td{border-bottom:1px solid var(--edge);padding:8px 6px;text-align:start;vertical-align:top}
+.st th{font-size:13px;color:var(--mute);font-weight:600}
+.st td.n{text-align:end;white-space:nowrap}
+.st td.rk{font:900 24px/1.1 "Zen Kaku Gothic New";color:var(--court2);width:2.4em}
+.st td.rk.lot{color:var(--clay)}
+.st .why{font-size:13.5px;color:var(--mute);margin-top:2px}
+.st .nm2{font-weight:700}
+.steps{margin-top:22px}
+.steps h3{font-size:17px;margin-bottom:8px}
+.step{border-left:3px solid var(--court2);padding:4px 0 6px 12px;margin-bottom:12px;font-size:14.5px}
+.step.lot{border-color:var(--clay)}
+.step b{font-weight:700}
+.step .tb{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:4px;font-variant-numeric:tabular-nums}
+.copy{margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.copy span{color:var(--mute);font-size:14px}
+.rule{margin-top:22px;font-size:14px;color:var(--mute);background:var(--panel);border-radius:10px;padding:12px 14px}
+.rule ol{margin:6px 0 0;padding-left:1.3em}
+@media(max-width:600px){.st td.rk{font-size:20px}}
+</style>
+<aside class="st">
+  <h2>順位</h2>
+  <p class="sub" id="prog"></p>
+  <p class="sub" id="ioshint" hidden>iPhone・iPadでは、Safariの共有ボタンから「ホーム画面に追加」を選ぶとアプリとして使えます。</p>
+  <table><thead><tr><th>順位</th><th>参加者</th><th class="n">勝-敗</th><th class="n">勝率</th></tr></thead><tbody id="rank"></tbody></table>
+  <div class="copy"><button class="btn" id="cp" type="button">順位をテキストでコピー</button><span id="cpm"></span></div>
+  <div class="steps" id="steps"></div>
+  <div class="rule">
+    <b>計算のルール（大会運営規則第10条）</b>
+    <ol>
+      <li>勝率の高い順。</li>
+      <li>二者が同率なら、その対戦の勝者が上位。</li>
+      <li>三者以上が同率なら、同率者どうしの成績だけで勝率を比べる。</li>
+      <li>それでも決まらなければ、同率者どうしの成績で、個人戦は得失ゲーム差→得失ポイント差、団体戦は得失マッチ差→得失ゲーム差→得失ポイント差の順に比べる。途中で二者が同位になったら、その時点で対戦の勝者を上位にする。三者以上が残ったら、その中だけで3.からやり直す。</li>
+      <li>それでも決まらなければ抽選などで決める。</li>
+    </ol>
+    失格者は大会の最初にさかのぼって失格となり、その対戦結果は計算から除きます（順位は空位）。棄権の場合、それまでの成績は有効です。マッチを行えなかった対戦は「不戦」で入力すると零敗として扱います。
+  </div>
+</aside>
+</div>
+
+<style>
+.ft{background:var(--court);color:#d6e8de;font-size:13.5px;padding:18px 0}
+.ft p{margin:0}
+</style>
+<footer class="ft"><div class="wrap"><p>参考用の計算ツールです。根拠はソフトテニスルールブック2026（非公式再構成版）の大会運営規則第10条・第11条と、審判委員会ワンポイントレッスンの解説例です。大会での最終決定は、大会要項とレフェリー・競技責任者の判断に従ってください。入力内容はこの端末のブラウザに保存されます。</p></div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CIR='⓪①②③④⑤⑥⑦⑧⑨⑩';
+const LT='ABCDEFGHIJ';
+const ORDER={3:'1-2 2-3 1-3',4:'1-2 3-4 1-3 2-4 2-3 1-4',5:'1-2 3-4 2-5 1-3 4-5 2-3 1-4 3-5 2-4 1-5',6:'1-5 2-6 3-4 1-2 4-5 3-6 2-5 1-3 4-6 2-3 5-6 1-4 3-5 2-4 1-6'};
+const KEY='st-league-v1';
+function sampleState(){return{mode:'ind',games:7,sample:true,players:[
+  {name:'北中 山田・佐藤',dq:false},{name:'南中 鈴木・高橋',dq:false},{name:'東中 田中・伊藤',dq:false},{name:'西中 渡辺・中村',dq:false},{name:'緑中 小林・加藤',dq:false}],
+  res:{'0-1':{a:4,b:2},'0-2':{a:4,b:1},'0-3':{a:2,b:4},'0-4':{a:4,b:0},'1-2':{a:4,b:3},'1-3':{a:2,b:4},'1-4':{a:4,b:3},'2-3':{a:4,b:1},'2-4':{a:4,b:1},'3-4':{a:3,b:4}}};}
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
+if(!S||!Array.isArray(S.players))S=sampleState();
+let sel=null;
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+const need=()=>Math.floor(S.games/2)+1;
+const nm=i=>LT[i]+' '+(S.players[i].name||('参加者'+LT[i]));
+const short=i=>LT[i];
+
+/* match from i's perspective: returns {f,a(for/against main), gf,ga, pf,pa, hasP, wo} or null */
+function mt(i,j){
+  const k=i<j?i+'-'+j:j+'-'+i,r=S.res[k];if(!r)return null;
+  const flip=i>j;const g=(x,y)=>flip?[r[y],r[x]]:[r[x],r[y]];
+  if(r.wo){const iw=(r.wo==='a')!==flip;const n=S.mode==='team'?(r.need||2):need();
+    return{f:iw?n:0,a:iw?0:n,gf:0,ga:0,pf:0,pa:0,hasP:true,wo:true,win:iw};}
+  const [f,a]=g('a','b');if(f==null||a==null||f===a)return null;
+  const [gf,ga]=g('ga','gb'),[pf,pa]=g('pa','pb');
+  return{f,a,gf:gf||0,ga:ga||0,pf:pf||0,pa:pa||0,hasP:r.pa!=null&&r.pb!=null,wo:false,win:f>a};
+}
+function stats(set){
+  const o={};for(const i of set){const s={w:0,l:0,f:0,a:0,gf:0,ga:0,pf:0,pa:0,missP:false};
+    for(const j of set){if(i===j)continue;const m=mt(i,j);if(!m)continue;m.win?s.w++:s.l++;s.f+=m.f;s.a+=m.a;s.gf+=m.gf;s.ga+=m.ga;s.pf+=m.pf;s.pa+=m.pa;if(!m.hasP)s.missP=true;}
+    s.p=s.w+s.l;s.rate=s.p?s.w/s.p:0;o[i]=s;}
+  return o;
+}
+const fr=s=>s.p?`${s.w}／${s.p}`:'－';
+const sg=v=>v>0?'+'+v:v<0?'−'+(-v):'±0';
+let steps=[],why={},lot=new Set();
+function crits(){return S.mode==='team'?[['勝率','rate'],['得失マッチ差','md'],['得失ゲーム差','gd'],['得失ポイント差','pd']]:[['勝率','rate'],['得失ゲーム差','md'],['得失ポイント差','pd']];}
+function val(s,k){return k==='rate'?s.rate:k==='md'?s.f-s.a:k==='gd'?s.gf-s.ga:s.pf-s.pa;}
+function show(s,k){return k==='rate'?fr(s):sg(val(s,k));}
+function resolve(G,depth){
+  if(G.length<2)return G;
+  const names=G.map(short).join('・');
+  if(G.length===2){const[x,y]=G,m=mt(x,y);
+    if(m){const w=m.win?x:y,l=m.win?y:x;steps.push({t:`${names} が同位 → 対戦の勝者を上位（第10条第1号）`,d:`${short(w)} が ${short(l)} に勝ち`});why[w]=(why[w]||'')+`同位の${short(l)}に直接対決で勝ち`;why[l]=(why[l]||'')+`同位の${short(w)}に直接対決で負け`;return[w,l];}
+    steps.push({t:`${names} が同位で、対戦結果が未入力`,d:'対戦結果を入力してください',lot:true});G.forEach(i=>lot.add(i));return G;}
+  const st=stats(G);
+  for(const[lab,k]of crits()){
+    if(k==='pd'&&G.some(i=>st[i].missP)){steps.push({t:`${names}：${lab}で比べる段階です`,d:'この中の対戦のポイント数が未入力です。成績表のマスからポイントを入力してください。',lot:true});G.forEach(i=>{lot.add(i);why[i]=(why[i]||'')+'ポイント未入力のため未確定';});return G;}
+    const vals=G.map(i=>val(st[i],k));if(vals.every(v=>Math.abs(v-vals[0])<1e-9))continue;
+    const sorted=[...G].sort((x,y)=>val(st[y],k)-val(st[x],k));
+    steps.push({t:`${names} の${G.length}者が同率 → 同率者どうしの${lab}で比較（第10条第${k==='rate'?2:3}号）`,d:sorted.map(i=>`${short(i)} ${show(st[i],k)}`).join('　')});
+    for(const i of G)why[i]=(why[i]||'')+(why[i]?' → ':'')+`${G.length}者間の${lab} ${show(st[i],k)}`;
+    const out=[];let part=[];
+    sorted.forEach((i,n)=>{if(n&&Math.abs(val(st[i],k)-val(st[sorted[n-1]],k))>1e-9){out.push(...resolve(part,depth+1));part=[];}part.push(i);});
+    out.push(...resolve(part,depth+1));return out;
+  }
+  steps.push({t:`${names}：すべての基準で同じ`,d:'抽選その他の適切な方法で決定します（第10条第4号）',lot:true});G.forEach(i=>{lot.add(i);why[i]=(why[i]||'')+' → 抽選で決定';});return G;
+}
+function compute(){
+  steps=[];why={};lot=new Set();
+  const act=S.players.map((p,i)=>i).filter(i=>!S.players[i].dq);
+  const st=stats(act);
+  const byRate=[...act].sort((x,y)=>st[y].rate-st[x].rate);
+  const order=[];let part=[];
+  byRate.forEach((i,n)=>{if(n&&Math.abs(st[i].rate-st[byRate[n-1]].rate)>1e-9){order.push(...resolve(part,0));part=[];}part.push(i);});
+  order.push(...resolve(part,0));
+  /* rank numbers: players still tied (lot) in same block share the rank */
+  const rk={};let n=0;
+  order.forEach((i,idx)=>{n=idx+1;rk[i]=n;});
+  return{order,rk,st};
+}
+function cellHTML(i,j){
+  const m=mt(i,j),k=i<j?i+'-'+j:j+'-'+i,r=S.res[k];
+  if(!m){return r&&(r.a!=null||r.b!=null)?'<span class="e">要確認</span>':'<span class="e">入力</span>';}
+  const fmt=(v,w)=>w&&v<=10?`<span class="w">${CIR[v]}</span>`:String(v);
+  let s=`${fmt(m.f,m.win)}－${fmt(m.a,!m.win)}`;
+  if(m.wo)s=(m.win?'<span class="w">不戦勝</span>':'不戦敗');
+  let sm='';if(S.mode==='team'&&!m.wo&&(m.gf||m.ga))sm=`G ${m.gf}-${m.ga}`;if(m.hasP&&!m.wo&&(m.pf||m.pa))sm+=(sm?' ':'')+`P ${m.pf}-${m.pa}`;
+  return s+(sm?`<small>${sm}</small>`:'');
+}
+function render(){
+  $('#mode').value=S.mode;$('#games').value=String(S.games);$('#lg').hidden=S.mode==='team';
+  $('#np').innerHTML=[2,3,4,5,6,7,8,9,10].map(v=>`<option${v===S.players.length?' selected':''}>${v}</option>`).join('');
+  $('#samplenote').textContent=S.sample?'（表示中はサンプルの結果です）':'';
+  const {order,rk,st}=compute();const N=S.players.length;
+  let h=`<thead><tr><th class="nm">参加者</th>${S.players.map((p,j)=>`<th>${LT[j]}</th>`).join('')}<th>勝率</th><th>順位</th></tr></thead><tbody>`;
+  S.players.forEach((p,i)=>{
+    h+=`<tr class="${p.dq?'dq':''}"><th class="nm"><div class="row"><span class="lt">${LT[i]}</span><input data-n="${i}" value="${esc(p.name)}" aria-label="${LT[i]}の名前" maxlength="40"></div><label><input type="checkbox" data-dq="${i}"${p.dq?' checked':''}>失格</label></th>`;
+    for(let j=0;j<N;j++){if(i===j){h+='<td class="x"></td>';continue;}const on=sel&&((sel[0]===i&&sel[1]===j));h+=`<td class="c${on?' on':''}"><button type="button" data-c="${i}-${j}" aria-label="${LT[i]}対${LT[j]}">${cellHTML(i,j)}</button></td>`;}
+    h+=p.dq?'<td class="r">D</td><td class="rk">空位</td>':`<td class="r">${fr(st[i])}</td><td class="rk">${rk[i]}</td>`;h+='</tr>';});
+  $('#sheet').innerHTML=h+'</tbody>';
+  const total=N*(N-1)/2,done=Object.keys(S.res).filter(k=>{const[a,b]=k.split('-').map(Number);return a<N&&b<N&&mt(a,b)}).length;
+  $('#prog').textContent=`入力済み ${done}／${total} 対戦`+(done<total?'（途中経過の順位です）':'');
+  $('#rank').innerHTML=order.map(i=>`<tr><td class="rk${lot.has(i)?' lot':''}">${rk[i]}</td><td><div class="nm2">${esc(nm(i))}</div><div class="why">${esc(why[i]||'勝率で決定')}${lot.has(i)?'（未確定）':''}</div></td><td class="n">${st[i].w}-${st[i].l}</td><td class="n">${fr(st[i])}</td></tr>`).join('')+
+    S.players.map((p,i)=>p.dq?`<tr><td class="rk lot">空位</td><td><div class="nm2">${esc(nm(i))}</div><div class="why">失格（D）：対戦結果は計算から除外</div></td><td class="n">－</td><td class="n">－</td></tr>`:'').join('');
+  $('#steps').innerHTML=steps.length?'<h3>計算の過程</h3>'+steps.map(s=>`<div class="step${s.lot?' lot':''}"><b>${esc(s.t)}</b><div class="tb">${esc(s.d)}</div></div>`).join(''):'<h3>計算の過程</h3><p class="sub">同率の参加者はいません。勝率だけで順位が決まりました。</p>';
+  const o=ORDER[N];$('#ord').innerHTML=o?`<h3>試合順序（大会運営規則第14条）</h3><p>${o.split(' ').map(x=>x.split('-').map(v=>LT[v-1]).join('－')).join('　')}</p><p class="n">${N===6?'6者の順序は2026年改訂で変更されています。':''}同一所属の参加者がいる場合は、その対戦を優先します。</p>`:'';
+  if(sel)editor();else $('#ed').hidden=true;
+}
+function editor(){
+  const[i,j]=sel,k=i<j?i+'-'+j:j+'-'+i,r=S.res[k]||{},fl=i>j;
+  const v=(x,y)=>{const a=r[fl?y:x];return a==null?'':a};
+  const team=S.mode==='team';
+  const ln=(lab,x,y,ph)=>`<div class="ln"><span class="k">${lab}</span><span class="who">${esc(nm(i))}</span><input type="number" min="0" max="${ph}" inputmode="numeric" id="e${x}" value="${r.wo?'':v(x,y)}"><span>－</span><input type="number" min="0" max="${ph}" inputmode="numeric" id="e${y}" value="${r.wo?'':v(y,x)}"><span class="who r">${esc(nm(j))}</span></div>`;
+  $('#ed').innerHTML=`<h3>${esc(LT[i])} 対 ${esc(LT[j])} の結果</h3>`+
+    (team?ln('勝ったマッチ数（対戦数）','a','b',9)+ln('合計ゲーム数（得失ゲーム差に使用）','ga','gb',99):ln(`ゲーム数（${S.games}ゲームマッチ：先に${need()}ゲーム）`,'a','b',S.games))+
+    ln('合計ポイント数（任意：得失ポイント差が必要なときに入力）','pa','pb',999)+
+    `<p class="warn" id="ew"></p><div class="acts"><button class="btn p" type="button" id="es">保存</button><button class="btn" type="button" id="ewo1">${esc(LT[i])}の不戦勝</button><button class="btn" type="button" id="ewo2">${esc(LT[j])}の不戦勝</button><button class="btn" type="button" id="edl">この結果を消す</button><button class="btn" type="button" id="ex">閉じる</button></div>`;
+  $('#ed').hidden=false;
+  const num=id=>{const e=$('#e'+id);return e.value===''?null:Math.max(0,parseInt(e.value,10)||0)};
+  $('#es').onclick=()=>{
+    let a=num('a'),b=num('b');if(a==null||b==null){$('#ew').textContent='両方の数を入力してください。';return;}
+    if(a===b){$('#ew').textContent='同じ数では勝敗が決まりません。';return;}
+    if(!team&&(Math.max(a,b)!==need()||Math.min(a,b)>=need())){if(!$('#ew').dataset.ok){$('#ew').textContent=`${S.games}ゲームマッチでは勝者は${need()}ゲームです。このままでよければもう一度「保存」を押してください。`;$('#ew').dataset.ok='1';return;}}
+    const nr={},put=(x,y,val)=>{nr[fl?y:x]=val};
+    put('a','b',a);put('b','a',b);
+    if(team){const ga=num('ga'),gb=num('gb');if(ga!=null)put('ga','gb',ga);if(gb!=null)put('gb','ga',gb);}
+    const pa=num('pa'),pb=num('pb');if(pa!=null&&pb!=null){put('pa','pb',pa);put('pb','pa',pb);}
+    S.res[k]=nr;S.sample=false;save();sel=null;render();};
+  const wo=w=>{const winI=(w===1);S.res[k]={wo:(winI!==fl)?'a':'b'};S.sample=false;save();sel=null;render();};
+  $('#ewo1').onclick=()=>wo(1);$('#ewo2').onclick=()=>wo(2);
+  $('#edl').onclick=()=>{delete S.res[k];save();sel=null;render();};
+  $('#ex').onclick=()=>{sel=null;render();};
+  $('#ed').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#es').click();}if(e.key==='Escape'){sel=null;render();}};
+  const f=$('#ea');if(f&&document.activeElement?.closest?.('#sheet'))f.focus();
+}
+$('#sheet').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(!b)return;sel=b.dataset.c.split('-').map(Number);render();$('#ed').scrollIntoView({block:'nearest',behavior:'smooth'});$('#ea').focus();});
+$('#sheet').addEventListener('change',e=>{const t=e.target;if(t.dataset.n!=null){S.players[+t.dataset.n].name=t.value.trim();save();render();}if(t.dataset.dq!=null){S.players[+t.dataset.dq].dq=t.checked;save();render();}});
+$('#mode').onchange=e=>{if(Object.keys(S.res).length&&!S.sample){$('#cpm').textContent='種別を変えたので、入力済みの結果を確認してください。';}S.mode=e.target.value;S.sample=false;save();render();};
+$('#games').onchange=e=>{S.games=+e.target.value;save();render();};
+$('#np').onchange=e=>{const n=+e.target.value;while(S.players.length<n)S.players.push({name:'',dq:false});S.players.length=n;
+  for(const k of Object.keys(S.res)){const[a,b]=k.split('-').map(Number);if(a>=n||b>=n)delete S.res[k];}S.sample=false;sel=null;save();render();};
+$('#sample').onclick=()=>{S=sampleState();sel=null;save();render();};
+$('#clear').onclick=()=>{const b=$('#clear');if(!b.dataset.ok){b.dataset.ok='1';b.textContent='もう一度押すと消去';setTimeout(()=>{b.dataset.ok='';b.textContent='結果を全消去';},3000);return;}
+  b.dataset.ok='';b.textContent='結果を全消去';S.res={};S.sample=false;sel=null;save();render();};
+$('#cp').onclick=async()=>{const{order,rk,st}=compute();
+  const t=['順位\t参加者\t勝-敗\t勝率\t決定理由'].concat(order.map(i=>`${rk[i]}${lot.has(i)?'（未確定）':''}\t${nm(i)}\t${st[i].w}-${st[i].l}\t${fr(st[i])}\t${why[i]||'勝率'}`),S.players.map((p,i)=>p.dq?`空位\t${nm(i)}\t－\t－\t失格`:'').filter(Boolean)).join('\n');
+  try{await navigator.clipboard.writeText(t);$('#cpm').textContent='コピーしました（表計算ソフトに貼り付けられます）';}catch(e){$('#cpm').textContent='コピーできませんでした';}};
+
+/* PWA：インストールとオフライン */
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
+let deferred=null;
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;$('#inst').hidden=false;});
+$('#inst').onclick=async()=>{if(!deferred)return;deferred.prompt();await deferred.userChoice.catch(()=>{});deferred=null;$('#inst').hidden=true;};
+window.addEventListener('appinstalled',()=>{$('#inst').hidden=true;});
+const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+if(/iPhone|iPad|iPod/.test(navigator.userAgent)&&!standalone)$('#ioshint').hidden=false;
+render();
+}
+</script>
+</body>
+</html>
