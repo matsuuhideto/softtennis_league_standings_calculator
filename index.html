@@ -168,7 +168,7 @@ table.sheet{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100
 </style>
 <footer class="ft"><div class="wrap"><p>参考用の計算ツールです。根拠はソフトテニスルールブック2026（非公式再構成版）の大会運営規則第10条・第11条と、審判委員会ワンポイントレッスンの解説例です。大会での最終決定は、大会要項とレフェリー・競技責任者の判断に従ってください。入力内容はこの端末のブラウザに保存されます。</p></div></footer>
 
-<script src="shared/rank.js?v=eaf27907"></script>
+<script src="shared/rank.js?v=ef7268af"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -180,11 +180,24 @@ const KEY='st-league-v1';
 function sampleState(){return{mode:'ind',games:7,bouts:3,sample:true,players:[
   {name:'北中 山田・佐藤',dq:false},{name:'南中 鈴木・高橋',dq:false},{name:'東中 田中・伊藤',dq:false},{name:'西中 渡辺・中村',dq:false},{name:'緑中 小林・加藤',dq:false}],
   res:{'0-1':{a:4,b:2},'0-2':{a:4,b:1},'0-3':{a:2,b:4},'0-4':{a:4,b:0},'1-2':{a:4,b:3},'1-3':{a:2,b:4},'1-4':{a:4,b:3},'2-3':{a:4,b:1},'2-4':{a:4,b:1},'3-4':{a:3,b:4}}};}
-let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
+let S,last=null;   // last：この画面が最後に読んだ・書いた保存内容
+try{last=localStorage.getItem(KEY);S=JSON.parse(last)}catch(e){S=null;if(last)try{localStorage.setItem(KEY+'-broken',last)}catch(e2){}}   // 読めないデータは、上書きする前に控えを残す
 if(!S||!Array.isArray(S.players))S=sampleState();
 if(![3,4,5].includes(S.bouts))S.bouts=3;   // 対戦数の設定がない前の版の記録は3対戦（不戦勝は 2-0 のまま）
-let sel=null;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+let sel=null,seen=JSON.stringify(S);   // seen：最後にそろえたときの、この画面の内容
+// 同じ端末の別の画面（タブ）の変更を取りこむ。seen と比べて、こちらが変えたところはこちら、変えていないところは相手を残す。変わったら true
+function pull(){let raw,o;try{raw=localStorage.getItem(KEY);if(!raw||raw===last)return false;o=JSON.parse(raw)}catch(e){return false}if(!o||!Array.isArray(o.players))return false;
+  const J=x=>JSON.stringify(x),b=JSON.parse(seen),was=J(S),pick=(m,f,s)=>J(m)===J(s)?f:m;last=raw;
+  for(const k of['mode','games','bouts','sample'])S[k]=pick(S[k],o[k],b[k]);if(![3,4,5].includes(S.bouts))S.bouts=3;
+  const n=pick(S.players.length,o.players.length,b.players.length),P=[];
+  for(let i=0;i<n;i++){const m=S.players[i],f=o.players[i],s=b.players[i]||{};P.push(m&&f?{name:pick(m.name,f.name,s.name),dq:pick(m.dq,f.dq,s.dq)}:m||f||{name:'',dq:false})}S.players=P;
+  const R={},om=o.res||{};for(const k of new Set([...Object.keys(S.res),...Object.keys(om)])){const v=pick(S.res[k],om[k],b.res[k]);if(v&&k.split('-').every(x=>+x<n))R[k]=v}S.res=R;
+  seen=J(S);return seen!==was}
+function save(){pull();try{const s=JSON.stringify(S);localStorage.setItem(KEY,s);last=seen=s}catch(e){}}
+// 別の画面で変わったとき・この画面に戻ったとき（結果や名前を書いている間は、欄を作り直さない）
+function syncTabs(){if(!pull())return;if(sel&&sel.some(x=>x>=S.players.length))sel=null;
+  if(sel||(document.hasFocus()&&document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.n!=null))return;render()}
+addEventListener('storage',e=>{if(e.key===KEY)syncTabs()});addEventListener('focus',syncTabs);addEventListener('pageshow',syncTabs);
 /* 順位の計算は共通の土台 shared/rank.js（大会組み合わせと同じもの）。ここでは入力の形を合わせ、理由の文言を付けるだけ */
 const need=()=>S.mode==='team'?Math.floor(S.bouts/2)+1:Math.floor(S.games/2)+1;
 const nm=i=>LT[i]+' '+(S.players[i].name||('参加者'+LT[i]));
